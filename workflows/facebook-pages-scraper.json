@@ -1,0 +1,323 @@
+{
+  "name": "Facebook page lead qualifier: form in, qualified-leads CSV out",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Facebook page lead qualifier\nSubmit a form with one Facebook page URL per line. The workflow scrapes each page, scores how complete the contact data is, and writes a CSV of the pages that have an email or a phone number. Pages with no contact data are set aside.\n\n**Setup (4 steps)**\n1. Create an Apify account: https://apify.com/transparent_meteorite/facebook-pages-scraper?fpr=rnmakg\n2. Add an *Apify API* credential and select it on the Apify node.\n3. Activate the workflow and open the form's *Production URL*.\n4. Paste page URLs and submit. Download the CSV from the execution.\n\nActor runs are pay-per-event on Apify.",
+        "height": 360,
+        "width": 560,
+        "color": 4
+      },
+      "id": "e22fc405-82e4-41e2-a45f-e4c6270e28a9",
+      "name": "Note Facebook page lead qu",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Customize\nThe score weights live in **Score completeness** (email 40, phone 30, website 15, address 10, followers 5). Change the cut-off in **Has email or phone?** to be stricter.",
+        "height": 150,
+        "width": 420,
+        "color": 3
+      },
+      "id": "aa97bffa-771c-4dd5-bfa7-4b6c1afb0d5f",
+      "name": "Note Customize",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1020,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "path": "fb-lead-qualifier",
+        "formTitle": "Facebook page lead qualifier",
+        "formDescription": "One Facebook page URL per line (max 10).",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Page URLs",
+              "fieldType": "textarea",
+              "requiredField": true,
+              "placeholder": "https://www.facebook.com/yourpage"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "78060d7c-1b42-45fc-886f-40259ea7f504",
+      "name": "Submit page URLs",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        440
+      ],
+      "webhookId": "fb-lead-qualifier"
+    },
+    {
+      "parameters": {
+        "jsCode": "const text = $json['Page URLs'] || '';\nconst urls = [...new Set(text.split(/[\\n,\\s]+/).map(s => s.trim()).filter(s => /facebook\\.com\\//i.test(s)))].slice(0, 10);\nreturn [{ json: { startUrls: urls.map(url => ({ url })), count: urls.length } }];"
+      },
+      "id": "0c7e9217-2e3b-4c4d-9dc7-b0aeee92303b",
+      "name": "Parse URL list",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "apifyApi",
+        "resource": "Actors",
+        "operation": "Run actor and get dataset",
+        "actorId": "transparent_meteorite~facebook-pages-scraper",
+        "actorInputMode": "json",
+        "customBody": "={{ JSON.stringify({startUrls: $json.startUrls, maxPages: 10, includeTransparency: false}) }}"
+      },
+      "id": "29681d1e-3d82-4d07-98a4-613a7add6157",
+      "name": "Scrape Facebook pages",
+      "type": "@apify/n8n-nodes-apify.apify",
+      "typeVersion": 2,
+      "position": [
+        520,
+        440
+      ],
+      "credentials": {
+        "apifyApi": {
+          "id": "hJzDEUmnRf7IhSJu",
+          "name": "Apify account (templates)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(it => {\n  const p = it.json;\n  const email = p.email || (p.emails || [])[0] || null;\n  const phone = p.phone || (p.phones || [])[0] || null;\n  const score = (email ? 40 : 0) + (phone ? 30 : 0) + (p.website ? 15 : 0) + (p.address ? 10 : 0) + ((p.followers || 0) > 1000 ? 5 : 0);\n  return { json: { pageName: p.pageName, category: p.category, facebookUrl: p.facebookUrl || p.pageUrl, email, phone, website: p.website || null, address: p.address || null, followers: p.followers ?? null, leadScore: score } };\n});"
+      },
+      "id": "0439349f-5eb9-418e-ac58-3d3c3d3e12d1",
+      "name": "Score completeness",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "bd1a28e4-11cc-4817-964f-bf2a28adeaa1",
+              "leftValue": "={{ $json.email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "53737b5e-a083-4cf4-892d-b4fa7609048b",
+              "leftValue": "={{ $json.phone }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "e4f3c9f3-993e-4070-91c9-6ab1a43dfdb0",
+      "name": "Has email or phone?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1040,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "type": "simple",
+        "sortFieldsUi": {
+          "sortField": [
+            {
+              "fieldName": "leadScore",
+              "order": "descending"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f1d3ec8f-7688-4394-aa39-8147dee0552a",
+      "name": "Best leads first",
+      "type": "n8n-nodes-base.sort",
+      "typeVersion": 1,
+      "position": [
+        1300,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "csv",
+        "options": {
+          "fileName": "qualified-facebook-leads.csv"
+        }
+      },
+      "id": "47402d58-4493-459d-951f-13eab41c9222",
+      "name": "Qualified leads CSV",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1560,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1fe889d-547f-4b85-9a08-5027b51d4907",
+              "name": "reason",
+              "value": "No public email or phone",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "236f4673-feae-43b5-aa93-ac5e09722601",
+      "name": "Mark as no contact",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1300,
+        560
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "9eee2256-8713-44a5-acd9-771c2de10925",
+      "name": "Set aside",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        560
+      ]
+    }
+  ],
+  "connections": {
+    "Submit page URLs": {
+      "main": [
+        [
+          {
+            "node": "Parse URL list",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse URL list": {
+      "main": [
+        [
+          {
+            "node": "Scrape Facebook pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape Facebook pages": {
+      "main": [
+        [
+          {
+            "node": "Score completeness",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score completeness": {
+      "main": [
+        [
+          {
+            "node": "Has email or phone?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has email or phone?": {
+      "main": [
+        [
+          {
+            "node": "Best leads first",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark as no contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Best leads first": {
+      "main": [
+        [
+          {
+            "node": "Qualified leads CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark as no contact": {
+      "main": [
+        [
+          {
+            "node": "Set aside",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

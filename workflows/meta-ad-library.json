@@ -1,0 +1,285 @@
+{
+  "name": "Daily competitor ad watcher: only new Meta ads (Ad Library)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Competitor ad watcher\nEvery morning it pulls the active Meta (Facebook/Instagram) ads for a competitor or keyword and reports only the ads you have not seen before. Seen ad IDs are remembered in the workflow's static data.\n\n**Setup (4 steps)**\n1. Create an Apify account: https://apify.com/transparent_meteorite/meta-ad-library?fpr=rnmakg\n2. Add an *Apify API* credential and select it on the Apify node.\n3. Put your competitor name or keyword in the Apify node input (searchTerms), plus a country code.\n4. Pick a chat webhook URL on the disabled **Post to chat** node, enable it, then activate the workflow.\n\nStatic data is saved only for activated (production) runs, not when you click Test workflow. Actor runs are pay-per-event on Apify.",
+        "height": 380,
+        "width": 560,
+        "color": 4
+      },
+      "id": "750e1021-0392-4805-9491-6541058f476c",
+      "name": "Note Competitor ad watcher",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Set your destination first\n**Post to chat** is disabled. Paste a Slack or Discord incoming-webhook URL, then enable it.\n\n**Customize:** change `limit` in the Limit node for a longer list, or switch the Sort field to `startDate`.",
+        "height": 180,
+        "width": 400,
+        "color": 3
+      },
+      "id": "d0431d4c-0111-4853-b8b0-7ea4af12f88e",
+      "name": "Note Set your destination",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "id": "e0246598-7b58-455b-9b88-057189cdfb34",
+      "name": "Every morning",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        460
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "a680b25c-29f2-4832-8f90-3208049f04c2",
+      "name": "Test run",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "apifyApi",
+        "resource": "Actors",
+        "operation": "Run actor and get dataset",
+        "actorId": "transparent_meteorite~meta-ad-library",
+        "actorInputMode": "json",
+        "customBody": "{\n  \"searchTerms\": [\"nike\"],\n  \"country\": \"US\",\n  \"activeStatus\": \"active\",\n  \"maxItems\": 10\n}"
+      },
+      "id": "3105b1c0-5cb4-4697-9a7c-01e8fd5be4c8",
+      "name": "Fetch competitor ads",
+      "type": "@apify/n8n-nodes-apify.apify",
+      "typeVersion": 2,
+      "position": [
+        260,
+        520
+      ],
+      "credentials": {
+        "apifyApi": {
+          "id": "hJzDEUmnRf7IhSJu",
+          "name": "Apify account (templates)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const sd = $getWorkflowStaticData('global');\nconst seen = new Set(sd.seenAdIds || []);\nconst fresh = [];\nfor (const it of $input.all()) {\n  const id = String(it.json.adArchiveId || '');\n  if (!id || seen.has(id)) continue;\n  seen.add(id); fresh.push(it);\n}\nsd.seenAdIds = [...seen].slice(-5000);\nreturn fresh;"
+      },
+      "id": "8558bad6-f5e4-4f6f-87be-527171703cea",
+      "name": "Keep unseen ads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "type": "simple",
+        "sortFieldsUi": {
+          "sortField": [
+            {
+              "fieldName": "daysRunning",
+              "order": "ascending"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c7e799de-03b5-41d9-b8c1-88c7cdb9cd6a",
+      "name": "Newest first",
+      "type": "n8n-nodes-base.sort",
+      "typeVersion": 1,
+      "position": [
+        780,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "maxItems": 25
+      },
+      "id": "107c9531-e606-4142-98ec-59a611925052",
+      "name": "Limit 25",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "ads",
+        "options": {}
+      },
+      "id": "b57ae742-796d-4662-b87f-31c8a98ee074",
+      "name": "Collect ads",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        1300,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');\nconst ads = $json.ads || [];\nconst cards = ads.map(a => `<div style=\"border:1px solid #ddd;padding:10px;margin:8px 0\"><b>${esc(a.pageName)}</b> &middot; running ${esc(a.daysRunning)} days (since ${esc(a.startDate)})<br>${esc((a.bodyText || '').slice(0, 220))}<br>CTA: ${esc(a.ctaText || '-')} &middot; <a href=\"${esc(a.libraryUrl)}\">view in Ad Library</a></div>`).join('');\nreturn [{ json: { newAds: ads.length, pages: [...new Set(ads.map(a => a.pageName))], html: `<h2>${ads.length} new ads since the last check</h2>${cards}`, text: `${ads.length} new ads: ` + ads.map(a => a.pageName + ' (' + a.libraryUrl + ')').join('\\n') } }];"
+      },
+      "id": "800ff8d5-e66f-46fc-8204-9953f509041d",
+      "name": "Build ad summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.slack.com/services/REPLACE/ME",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text }) }}",
+        "options": {}
+      },
+      "id": "e6204a1f-279d-45d9-bfa7-7b7872f0523b",
+      "name": "Post to chat",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1820,
+        520
+      ],
+      "disabled": true
+    }
+  ],
+  "connections": {
+    "Every morning": {
+      "main": [
+        [
+          {
+            "node": "Fetch competitor ads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test run": {
+      "main": [
+        [
+          {
+            "node": "Fetch competitor ads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch competitor ads": {
+      "main": [
+        [
+          {
+            "node": "Keep unseen ads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep unseen ads": {
+      "main": [
+        [
+          {
+            "node": "Newest first",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Newest first": {
+      "main": [
+        [
+          {
+            "node": "Limit 25",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limit 25": {
+      "main": [
+        [
+          {
+            "node": "Collect ads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect ads": {
+      "main": [
+        [
+          {
+            "node": "Build ad summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build ad summary": {
+      "main": [
+        [
+          {
+            "node": "Post to chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

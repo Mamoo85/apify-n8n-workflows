@@ -1,0 +1,242 @@
+{
+  "name": "Contact finder API: website URLs in, clean emails and phones out",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Contact finder API\nPOST a list of website URLs to this workflow's webhook and get back one clean record per domain: de-duplicated emails and normalized phone numbers.\n\n```\ncurl -X POST <webhook-url> -H 'Content-Type: application/json' -d '{\"urls\":[\"https://example.com\"]}'\n```\n\n**Setup (4 steps)**\n1. Create an Apify account: https://apify.com/transparent_meteorite/website-contact-extractor?fpr=rnmakg\n2. Add an *Apify API* credential and select it on the Apify node.\n3. Activate the workflow and copy the *Production URL* of the webhook.\n4. Send a POST request with a `urls` array (max 5 per call).\n\nActor runs are pay-per-event on Apify.",
+        "height": 400,
+        "width": 560,
+        "color": 4
+      },
+      "id": "83815c19-b775-484b-9e93-a5ab7d71213f",
+      "name": "Note Contact finder API",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Customize\nChange *maxPagesPerSite* in the Apify node for deeper crawls, or edit the `LIMIT` constant in **Validate input** to accept more URLs. Add a header-auth check on the webhook before exposing it publicly.",
+        "height": 160,
+        "width": 420,
+        "color": 3
+      },
+      "id": "d8a1458d-5748-4f3e-8464-6c730f0ac72d",
+      "name": "Note Customize",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "contact-finder",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "ac540b2a-01bc-425e-9655-fad937beefda",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        460
+      ],
+      "webhookId": "c7b4eb09-4c21-4fde-b35f-483c89e2a4d4"
+    },
+    {
+      "parameters": {
+        "jsCode": "const LIMIT = 5;\nconst raw = $json.body?.urls;\nconst list = (Array.isArray(raw) ? raw : []).map(u => String(u).trim()).filter(Boolean);\nconst urls = [...new Set(list.map(u => /^https?:\\/\\//i.test(u) ? u : 'https://' + u))].filter(u => /^https?:\\/\\/[^\\s\\/]+\\.[^\\s\\/]+/i.test(u)).slice(0, LIMIT);\nreturn [{ json: { valid: urls.length > 0, urls, startUrls: urls.map(url => ({ url })), error: urls.length ? null : 'Send JSON like {\"urls\":[\"https://example.com\"]}' } }];"
+      },
+      "id": "5e401191-c52f-45ed-9738-6180c60bafcf",
+      "name": "Validate input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "96d4f4ae-76ee-4a49-8567-16ded78fbd3a",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "16a79980-2c72-4b69-98e1-c220574e4cbb",
+      "name": "Any valid URL?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        520,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "apifyApi",
+        "resource": "Actors",
+        "operation": "Run actor and get dataset",
+        "actorId": "transparent_meteorite~website-contact-extractor",
+        "actorInputMode": "json",
+        "customBody": "={{ JSON.stringify({startUrls: $json.startUrls, maxPagesPerSite: 3, maxSites: 5, includeNamedEmails: true}) }}"
+      },
+      "id": "c97f0589-54be-44f2-add0-81e258607149",
+      "name": "Extract contacts",
+      "type": "@apify/n8n-nodes-apify.apify",
+      "typeVersion": 2,
+      "position": [
+        780,
+        360
+      ],
+      "credentials": {
+        "apifyApi": {
+          "id": "hJzDEUmnRf7IhSJu",
+          "name": "Apify account (templates)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const byDomain = {};\nfor (const it of $input.all()) {\n  const r = it.json; const d = (r.domain || '').toLowerCase().replace(/^www\\./, '');\n  if (!d) continue;\n  const e = byDomain[d] ||= { domain: d, company: null, status: r.status, emails: new Set(), phones: new Map(), socials: {} };\n  e.company ||= r.companyName || null;\n  if (r.status === 'ok') e.status = 'ok';\n  for (const m of r.emails || []) { const v = String(m.email || m).toLowerCase().replace(/^mailto:/, '').trim(); if (/^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/.test(v) && !/\\.(png|jpe?g|gif|svg|webp)$/.test(v)) e.emails.add(v); }\n  for (const p of r.phones || []) { const raw = String(p.phone || p); const digits = raw.replace(/[^\\d+]/g, ''); if (digits.replace(/\\D/g, '').length >= 7) e.phones.set(digits, p.national || raw); }\n  for (const k of ['linkedin', 'facebook', 'instagram', 'x', 'youtube']) if (r[k] && !e.socials[k]) e.socials[k] = r[k];\n}\nconst results = Object.values(byDomain).map(e => ({ domain: e.domain, company: e.company, status: e.status, emails: [...e.emails], phones: [...e.phones.entries()].map(([e164, display]) => ({ e164, display })), socials: e.socials }));\nreturn [{ json: { ok: true, domains: results.length, withEmail: results.filter(r => r.emails.length).length, results } }];"
+      },
+      "id": "5d091973-4a46-45e6-832e-b08f28c352b2",
+      "name": "Merge per domain",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "35bbddc7-26dd-44ee-9b37-2754a1f5e920",
+      "name": "Reply with contacts",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1300,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, error: $json.error } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "3fbe4016-ef7e-4e09-9b8d-6f4a2b66b32a",
+      "name": "Reply 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        780,
+        600
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate input": {
+      "main": [
+        [
+          {
+            "node": "Any valid URL?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any valid URL?": {
+      "main": [
+        [
+          {
+            "node": "Extract contacts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply 400",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract contacts": {
+      "main": [
+        [
+          {
+            "node": "Merge per domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge per domain": {
+      "main": [
+        [
+          {
+            "node": "Reply with contacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
